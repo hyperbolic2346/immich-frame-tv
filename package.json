@@ -1,0 +1,22 @@
+{
+  "name": "immich-frame-tv",
+  "description": "Puts a fresh set of Immich photos on Samsung Frame TVs every night",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": "github:hyperbolic2346/immich-frame-tv",
+  "scripts": {
+    "start": "node src/main.mjs run",
+    "test": "node --test test/run.test.mjs"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "node-addon-api": "8.9.2",
+    "node-gyp": "12.4.0"
+  }
+}

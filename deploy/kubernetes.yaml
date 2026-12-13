@@ -1,0 +1,81 @@
+---
+# Change IMMICH_URL, TVS and timeZone/TZ below, then: kubectl apply -f kubernetes.yaml
+# The API key comes from a Secret named immich-frame-tv; see the README.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: immich-frame-tv
+spec:
+  # Uses the cluster's default storage class. Add storageClassName to pick another.
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: immich-frame-tv
+spec:
+  # Hourly through the night on purpose: a run exits at once when the TVs are done for
+  # the day, and picks up where it stopped when one was interrupted.
+  schedule: "15 2-6 * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 5
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 2700 # allow about 10 minutes per TV
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: immich-frame-tv
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: immich-frame-tv
+              image: ghcr.io/hyperbolic2346/immich-frame-tv:1
+              imagePullPolicy: Always
+              env:
+                - name: TZ
+                  value: America/New_York
+                - name: IMMICH_URL
+                  value: http://immich-server.immich.svc.cluster.local:2283
+                - name: TVS
+                  value: living-room=192.168.1.50
+              envFrom:
+                - secretRef:
+                    name: immich-frame-tv
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 512Mi
+                limits:
+                  memory: 2Gi
+              volumeMounts:
+                - name: state
+                  mountPath: /state
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: state
+              persistentVolumeClaim:
+                claimName: immich-frame-tv
+            - name: tmp
+              emptyDir: {}
