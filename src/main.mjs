@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { connectTv } from './tv.mjs';
+import { connectTv, Unreachable } from './tv.mjs';
 import { months as defaultMonths } from './themes.mjs';
 
 const env = process.env;
@@ -17,6 +17,7 @@ const PAUSE = Number(env.PAUSE_SECONDS ?? 10) * 1000; // between uploads; nobody
 const MINUTES = Number(env.MINUTES ?? 15);
 const REPEAT_DAYS = Number(env.REPEAT_DAYS ?? 45);
 const MAX_TRIES = Number(env.MAX_TRIES ?? 3);
+const OFFLINE_DAYS = Number(env.OFFLINE_DAYS ?? 7); // how long a TV may be off before that is an error
 const VETO_ALBUM = (env.VETO_ALBUM ?? 'Not on TV').toLowerCase();
 const TVS = (env.TVS ?? '').split(',').map((t) => t.trim()).filter(Boolean).map((t) => { const [name, ip] = t.split('=').map((s) => s.trim()); return { name, ip }; });
 const [W, H, GAP] = [3840, 2160, 24];
@@ -170,8 +171,18 @@ async function sendTo({ name, ip }) {
   if (manifest?.day !== today) throw new Error('no photos prepared for today');
   if (state.triesDay !== today) { state.tries = 0; state.triesDay = today; }
   if (state.tries >= MAX_TRIES) { console.log(`${name}: gave up for today after ${MAX_TRIES} tries`); return false; }
-  const tv = await connectTv(ip); // a TV that is off does not use up a try
-  state.tries++; writeJson(file, state);
+  let tv;
+  try { tv = await connectTv(ip); } catch (e) {
+    // A TV that is off is not an error and does not use up a try: the next run finds it on or skips it again.
+    // One that never answered, or has been away too long, more likely has the wrong address.
+    if (!(e instanceof Unreachable)) throw e;
+    const seen = state.seen ?? state.day;
+    if (!seen) throw new Error(`${e.message} and never has been; check that it is on and its address in TVS`);
+    if (Date.parse(today) - Date.parse(seen) > OFFLINE_DAYS * DAY) throw new Error(`${e.message}; last reached ${seen}, more than ${OFFLINE_DAYS} days ago`);
+    console.log(`${name}: ${e.message}; skipped as off, last reached ${seen}`);
+    return true;
+  }
+  state.tries++; state.seen = today; writeJson(file, state);
   try {
     const show = await tv.slideshow();
     const done = new Set(state.uploaded.filter((u) => u.batch === today).map((u) => u.file));

@@ -5,6 +5,8 @@ import net from 'node:net';
 import tls from 'node:tls';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// No connection could be made at all, which is what a TV that is switched off looks like.
+export class Unreachable extends Error {}
 const json = (v, fallback) => { try { return typeof v === 'string' ? JSON.parse(v) : (v ?? fallback); } catch { return fallback; } };
 
 // A plain WebSocket client: the TV never answers Node's built-in one.
@@ -22,7 +24,11 @@ function openSocket(host, port, path, onText, onEnd) {
       for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
       socket.write(Buffer.concat([head, mask, payload]));
     };
-    const fail = (e) => { reject(e); onEnd(e); };
+    // A TV that is off usually answers nothing, so do not wait long for the connection itself.
+    let reached = false;
+    const connecting = setTimeout(() => socket.destroy(new Error('no answer in 10 seconds')), 10_000);
+    socket.once('connect', () => { reached = true; clearTimeout(connecting); });
+    const fail = (e) => { clearTimeout(connecting); const error = reached ? e : new Unreachable(`the TV is not reachable (${e.message})`); reject(error); onEnd(error); };
     socket.setTimeout(120_000, () => socket.destroy(new Error('connection went quiet')));
     socket.on('error', fail);
     socket.on('close', () => fail(new Error('connection closed')));
