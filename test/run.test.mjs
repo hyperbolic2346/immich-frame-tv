@@ -40,6 +40,7 @@ const run = (extra = {}, args = ['run']) => new Promise((resolve) => {
 });
 const read = (name) => JSON.parse(fs.readFileSync(path.join(state, name)));
 const write = (name, data) => fs.writeFileSync(path.join(state, name), JSON.stringify(data));
+const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 test('a night, a second run, and the next night', async () => {
   const first = await run();
@@ -82,6 +83,45 @@ test('an interrupted run resumes where it stopped', async () => {
   assert.equal(resumed.code, 0, resumed.output);
   assert.equal(tv.photos.size, SCREENS + 1);
   assert.equal(tv.uploads, SCREENS + 1); // one failed
+});
+
+test('a TV that is off is skipped, and gets its photos once it is back', async () => {
+  assert.equal((await run()).code, 0);
+  // Pretend that was yesterday, and that the TV is off tonight.
+  const tvState = read('tv-den.json'), manifest = read('next/manifest.json');
+  tvState.day = tvState.triesDay = tvState.seen = daysAgo(1); for (const u of tvState.uploaded) u.batch = daysAgo(1);
+  write('tv-den.json', tvState); write('next/manifest.json', { ...manifest, day: daysAgo(1) });
+  await tv.off();
+  const off = await run();
+  assert.equal(off.code, 0, off.output);
+  assert.match(off.output, /den: the TV is not reachable .*; skipped as off, last reached \d{4}-\d\d-\d\d/);
+  assert.deepEqual(read('tv-den.json'), tvState, 'a skipped TV must not use up a try or count as done');
+  await tv.on();
+  const back = await run();
+  assert.equal(back.code, 0, back.output);
+  assert.equal(tv.photos.size, SCREENS + 1);
+  assert.equal(read('tv-den.json').day, daysAgo(0));
+});
+
+test('one TV being off does not fail the run for the others', async () => {
+  write('tv-attic.json', { day: daysAgo(1), tries: 1, triesDay: daysAgo(1), uploaded: [] });
+  const { code, output } = await run({ TVS: 'den=127.0.0.1,attic=127.0.0.2' }); // the pretend TV only listens on 127.0.0.1
+  assert.equal(code, 0, output);
+  assert.match(output, /attic: the TV is not reachable .*; skipped as off/);
+  assert.equal(tv.photos.size, SCREENS + 1);
+  assert.equal(read('tv-den.json').day, daysAgo(0));
+});
+
+test('a TV that was never reached, or has been away too long, is still an error', async () => {
+  await tv.off();
+  const never = await run();
+  assert.equal(never.code, 1, never.output);
+  assert.match(never.output, /den: the TV is not reachable .* and never has been/);
+  write('tv-den.json', { day: daysAgo(8), tries: 1, triesDay: daysAgo(8), uploaded: [] });
+  const long = await run();
+  assert.equal(long.code, 1, long.output);
+  assert.match(long.output, /den: the TV is not reachable .*; last reached \d{4}-\d\d-\d\d, more than 7 days ago/);
+  assert.equal((await run({ OFFLINE_DAYS: '8' })).code, 0);
 });
 
 test('other art that someone put on rotation is left alone', async () => {

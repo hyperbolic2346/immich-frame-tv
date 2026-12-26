@@ -70,7 +70,9 @@ export async function fakeTv() {
     }
     reply({ request_id: id, event: 'error', error_code: 'unknown request' });
   };
+  const open = new Set();
   const server = tls.createServer(certificate(), (socket) => {
+    open.add(socket); socket.on('close', () => open.delete(socket));
     let buffer = Buffer.alloc(0), upgraded = false;
     const send = (message) => {
       const data = Buffer.from(JSON.stringify(message));
@@ -101,6 +103,9 @@ export async function fakeTv() {
     });
   });
   await listen(server, 8002);
+  // Off means nothing listens on the port, so connections are refused.
+  tv.off = () => { for (const socket of open) socket.destroy(); return new Promise((done) => server.close(done)); };
+  tv.on = () => listen(server, 8002);
   tv.close = () => server.close();
   return tv;
 }

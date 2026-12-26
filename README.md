@@ -83,9 +83,10 @@ Give the TV a fixed address, because `TVS` refers to it.
 | `THEMES_FILE` | built in | Your own [seasonal searches](#seasons) |
 | `PAUSE_SECONDS` | `10` | Pause between uploads. Going faster can hang the TV's art service |
 | `MAX_TRIES` | `3` | Tries per TV per day |
+| `OFFLINE_DAYS` | `7` | Days a TV may be unreachable before that counts as a failure. Until then a TV that is off is skipped |
 | `STATE_DIR` | `/state` | Remembers what was shown and what is on each TV. Keep this on a volume |
 
-All TVs get the same photos on the same night.
+All TVs get the same photos on the same night. A TV that is off is skipped without failing the run, and gets that night's photos if a later run the same night finds it on.
 
 ### Keep a photo off the TV
 
@@ -114,6 +115,9 @@ The built-in searches follow the northern hemisphere and US holidays; they are i
 | `the TV refused the connection; it only accepts them from its own network` | See [Network](#network). It can also mean nobody pressed Allow in time |
 | `the TV refused this device` | Allow "FramePhotos" in the TV's Device Connection Manager |
 | `the art service did not answer` | Restart the TV: hold the power button on the remote until it restarts |
+| `the TV is not reachable ...; skipped as off` | Nothing. The TV is off or asleep, and the run carries on without it |
+| `the TV is not reachable ... and never has been` | Check the address in `TVS` and that the TV is on. See [Network](#network) |
+| `the TV is not reachable ...; last reached ..., more than 7 days ago` | Turn the TV on, or check that its address has not changed. Raise `OFFLINE_DAYS` for a TV that is often off for longer |
 | `gave up for today after 3 tries` | It tries again the next night. Look at the earlier runs for the reason |
 | `only found N usable photos` | Name more people in Immich, or check that the key has the permissions listed above |
 
